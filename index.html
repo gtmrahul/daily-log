@@ -116,7 +116,7 @@ const KEY='daily-log-v1';
 const def=()=>({habits:[{id:'h1',name:'No alcohol',type:'quit'},{id:'h2',name:'Cigarettes',type:'count',dir:'max',target:0,unit:'cigarettes'},{id:'h3',name:'Gym',type:'check'}],logs:{},expenses:[],budgets:{},cats:['Food','Groceries','Transport','Rent','Bills','Shopping','Health','Entertainment','Travel','Other']});
 let S;try{S=JSON.parse(localStorage.getItem(KEY))||def()}catch(e){S=def()}
 S.rec=S.rec||[];
-const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){toast('Could not save in this browser')}};
+const save=()=>{S._ts=Date.now();try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){toast('Could not save in this browser')}queuePush()};
 let UI={tab:'today',day:today(),month:today().slice(0,7),edit:null,habit:null,cal:today().slice(0,7),fcat:'',rng:30};
 let tt;function toast(m){const t=$('#toast');t.textContent=m;t.classList.add('show');clearTimeout(tt);tt=setTimeout(()=>t.classList.remove('show'),2200)}
 
@@ -203,6 +203,7 @@ function vMore(){
   <input id="n-unit" placeholder="Unit, e.g. cigarettes"><input id="n-cost" inputmode="decimal" placeholder="Cost per unit in ₹ (optional)">
   <button class="btn" data-a="addHabit">Add habit</button></div>`;
   html+=`<div class="card"><h2>Monthly budgets</h2><div class="fine">Leave blank for no budget.</div>`+S.cats.map(c=>`<div class="row" style="align-items:center"><span style="flex:1.2">${esc(c)}</span><input data-b="${esc(c)}" inputmode="numeric" placeholder="₹" value="${S.budgets[c]||''}"></div>`).join('')+`<div class="row"><input id="n-cat" placeholder="New category"><button data-a="addCat" style="flex:0 0 auto;margin-bottom:8px">Add</button></div></div>`;
+  html+=`<div class="card"><h2>Cloud sync</h2>`+(C.s?`<div class="fine">Connected as ${esc(C.email||'')}.<br><span id="cst">${esc(C.st||'')}</span></div><div class="b2"><button class="btn" data-a="syncNow">Sync now</button><button data-a="disconnect">Disconnect</button></div>`:`<div class="fine">Keep your data in your own free Supabase project so all your devices stay in sync.</div><input id="c-url" placeholder="Project URL (https://xxxx.supabase.co)" value="${esc(C.url||'')}" autocapitalize="off" autocorrect="off"><input id="c-key" placeholder="Anon or publishable key" value="${esc(C.key||'')}" autocapitalize="off" autocorrect="off"><input id="c-email" type="email" placeholder="Email" autocapitalize="off"><input id="c-pw" type="password" placeholder="Password"><button class="btn" data-a="connect">Connect</button>`)+`</div>`;
   const sel=(id,arr)=>`<select id="${id}">${arr.map(c=>`<option>${esc(c)}</option>`).join('')}</select>`;
   html+=`<div class="card"><h2>Recurring</h2><div class="fine">Rent, subscriptions, salary. Added automatically on the chosen day each month.</div>`+S.rec.map(r=>`<div class="ent" style="cursor:default"><div><b>${esc(r.name)}</b><small>${r.kind==='in'?'Income':esc(r.cat)} · day ${r.day} of each month</small></div><span>${inr(r.amount)}</span><button class="x" data-a="delRec" data-id="${r.id}" aria-label="Remove">×</button></div>`).join('')+`<input id="r-name" placeholder="Name, e.g. Rent"><div class="row"><input id="r-amt" inputmode="decimal" placeholder="Amount in ₹"><input id="r-day" type="number" min="1" max="28" placeholder="Day (1-28)"></div><div class="row"><select id="r-kind"><option value="out">Expense</option><option value="in">Income</option></select>${sel('r-cat',S.cats)}</div>${sel('r-pay',PAY)}<button class="btn" data-a="addRec" style="margin-top:8px">Add recurring</button></div>`;
   html+=`<div class="card"><h2>Backup and moving devices</h2><div class="fine">Everything is stored only in this browser. Export a backup to keep it safe or to move it to another device.</div><div class="b2"><button class="btn" data-a="export">Export backup</button><button data-a="csv">Expenses as CSV</button><button data-a="import">Import backup</button></div><input id="imp" type="file" accept=".json,application/json" hidden></div>`;
@@ -284,6 +285,9 @@ const A={
   open:d=>{UI.habit=d.id;UI.tab='today';UI.cal=today().slice(0,7);scrollTo(0,0)},
   back:()=>{UI.habit=null},
   rng:d=>{UI.rng=+d.n},
+  connect:()=>{doConnect();return false},
+  syncNow:()=>{toast('Syncing…');sync();return false},
+  disconnect:()=>{if(!confirm('Disconnect this device? Your data stays on this device and in the cloud.'))return false;C={url:C.url,key:C.key};persist()},
   saveHabit:d=>{const h=S.habits.find(x=>x.id===d.id),nm=$('#e-name').value.trim();if(!nm){toast('Name cannot be empty');return false}h.name=nm;if(h.type==='count'){h.dir=$('#e-dir').value;h.target=Math.max(0,parseInt($('#e-target').value)||0);h.unit=$('#e-unit').value.trim();h.cost=parseFloat($('#e-cost').value)||0}save();toast('Saved')},
   addRec:()=>{const n=$('#r-name').value.trim(),a=parseFloat($('#r-amt').value);if(!n||!(a>0)){toast('Add a name and an amount');return false}S.rec.push({id:uid(),name:n,amount:a,cat:$('#r-cat').value,pay:$('#r-pay').value,day:Math.min(28,Math.max(1,parseInt($('#r-day').value)||1)),kind:$('#r-kind').value,from:today().slice(0,7),done:[]});applyRec();save();toast('Recurring item added')},
   delRec:d=>{if(!confirm('Stop this recurring item? Past entries stay.'))return false;S.rec=S.rec.filter(r=>r.id!==d.id);save()},
@@ -332,8 +336,61 @@ document.addEventListener('change',e=>{
     r.readAsText(e.target.files[0]);
   }
 });
+
+const CK='daily-log-cloud';
+let C={};try{C=JSON.parse(localStorage.getItem(CK))||{}}catch(e){}
+const persist=()=>{try{localStorage.setItem(CK,JSON.stringify(C))}catch(e){}};
+const nowT=()=>new Date().toLocaleTimeString('en-IN',{hour:'2-digit',minute:'2-digit'});
+function setSt(t){C.st=t;const el=$('#cst');if(el)el.textContent=t}
+function fail(e){setSt(e instanceof TypeError?'Offline, will retry':String(e.message).slice(0,70))}
+async function ensureToken(){
+  if(Date.now()<C.s.exp-60000)return;
+  const r=await fetch(C.url+'/auth/v1/token?grant_type=refresh_token',{method:'POST',headers:{apikey:C.key,'Content-Type':'application/json'},body:JSON.stringify({refresh_token:C.s.refresh})});
+  const j=await r.json();if(!r.ok)throw new Error('Session expired, reconnect in Manage');
+  C.s={access:j.access_token,refresh:j.refresh_token,exp:Date.now()+j.expires_in*1000,uid:C.s.uid};persist();
+}
+async function api(path,opt={}){
+  await ensureToken();
+  const r=await fetch(C.url+path,{...opt,headers:{apikey:C.key,Authorization:'Bearer '+C.s.access,'Content-Type':'application/json',...(opt.headers||{})}});
+  if(!r.ok)throw new Error('Cloud error '+r.status);
+  const t=await r.text();return t?JSON.parse(t):null;
+}
+async function push(){
+  try{await api('/rest/v1/app_data',{method:'POST',headers:{Prefer:'resolution=merge-duplicates,return=minimal'},body:JSON.stringify({user_id:C.s.uid,data:S,updated_at:new Date().toISOString()})});setSt('Synced '+nowT())}
+  catch(e){fail(e)}
+}
+let pt;function queuePush(){if(!C.s)return;setSt('Saving…');clearTimeout(pt);pt=setTimeout(push,1200)}
+async function sync(first){
+  if(!C.s)return;
+  setSt('Syncing…');
+  try{
+    const rows=await api('/rest/v1/app_data?select=data'),lt=S._ts||0;
+    if(!rows.length){if(first)S._ts=Date.now();await push();return}
+    const r=rows[0].data,rt=r._ts||0,hasData=S.expenses.length||Object.keys(S.logs).length;
+    let useCloud=rt>lt;
+    if(first)useCloud=hasData?confirm('This account already has data in the cloud.\n\nOK: load the cloud data on this device (a copy of this device\u2019s data is kept in the browser).\nCancel: keep this device\u2019s data and overwrite the cloud copy.'):true;
+    if(useCloud){
+      try{localStorage.setItem(KEY+'-before-sync',JSON.stringify(S))}catch(e){}
+      S=r;S.rec=S.rec||[];try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}
+      render();setSt('Synced '+nowT());
+    }else if(lt>rt||first){if(first)S._ts=Date.now();await push()}
+    else setSt('Synced '+nowT());
+  }catch(e){fail(e)}
+}
+async function doConnect(){
+  const url=$('#c-url').value.trim().replace(/\/+$/,''),key=$('#c-key').value.trim(),email=$('#c-email').value.trim(),pw=$('#c-pw').value;
+  if(!/^https:\/\/.+/.test(url)||!key||!email||!pw){toast('Fill in all four fields');return}
+  try{
+    const r=await fetch(url+'/auth/v1/token?grant_type=password',{method:'POST',headers:{apikey:key,'Content-Type':'application/json'},body:JSON.stringify({email,password:pw})});
+    const j=await r.json();if(!r.ok)throw new Error(j.error_description||j.msg||'Login failed');
+    C={url,key,email,s:{access:j.access_token,refresh:j.refresh_token,exp:Date.now()+j.expires_in*1000,uid:j.user.id}};persist();
+    await sync(true);render();toast('Connected');
+  }catch(e){toast(e instanceof TypeError?'Could not reach Supabase, check the URL':String(e.message).slice(0,70))}
+}
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)sync()});
+addEventListener('online',()=>sync());
 document.addEventListener('dblclick',e=>e.preventDefault());
-applyRec();render();
+applyRec();render();sync();
 </script>
 </body>
 </html>

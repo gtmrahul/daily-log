@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Daily Log">
@@ -66,6 +66,11 @@ input,select{width:100%;background:var(--bg);border:1px solid var(--line);border
 .grid2 .card{margin:0}
 .grid2 .big{font-size:28px}
 .link{cursor:pointer}
+html{touch-action:manipulation;-webkit-text-size-adjust:100%}
+button,input,select,summary{touch-action:manipulation}
+summary{cursor:pointer;font-weight:600}
+.six.mini{height:44px;margin-top:10px}
+.six div.over i{background:var(--bad)}
 @media(prefers-color-scheme:dark){.cal button.ok{color:#06201a}.cal button.bad{color:#2a0b0b}.seg .on.ok{color:#06201a}.seg .on.bad{color:#2a0b0b}}
 .day{margin:14px 2px 4px}
 .ent{display:flex;align-items:center;gap:10px;padding:10px 0;border-top:1px solid var(--line);cursor:pointer}
@@ -110,8 +115,9 @@ const PAY=['UPI','Card','Cash','Bank transfer'];
 const KEY='daily-log-v1';
 const def=()=>({habits:[{id:'h1',name:'No alcohol',type:'quit'},{id:'h2',name:'Cigarettes',type:'count',dir:'max',target:0,unit:'cigarettes'},{id:'h3',name:'Gym',type:'check'}],logs:{},expenses:[],budgets:{},cats:['Food','Groceries','Transport','Rent','Bills','Shopping','Health','Entertainment','Travel','Other']});
 let S;try{S=JSON.parse(localStorage.getItem(KEY))||def()}catch(e){S=def()}
+S.rec=S.rec||[];
 const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){toast('Could not save in this browser')}};
-let UI={tab:'today',day:today(),month:today().slice(0,7),edit:null,habit:null,cal:today().slice(0,7)};
+let UI={tab:'today',day:today(),month:today().slice(0,7),edit:null,habit:null,cal:today().slice(0,7),fcat:'',rng:30};
 let tt;function toast(m){const t=$('#toast');t.textContent=m;t.classList.add('show');clearTimeout(tt);tt=setTimeout(()=>t.classList.remove('show'),2200)}
 
 function status(h,v){
@@ -141,23 +147,24 @@ function vToday(){
       ctl=`<div class="seg"><button class="${v===1?'on ok':''}" data-a="set" data-id="${h.id}" data-v="1">${y}</button><button class="${v===0?'on bad':''}" data-a="set" data-id="${h.id}" data-v="0">${n}</button></div>`;
     }
     const st=streak(h);
-    html+=`<div class="card"><div class="h"><div class="link" data-a="open" data-id="${h.id}"><b>${esc(h.name)} ›</b>${note?`<small>${note}</small>`:''}</div>${ctl}</div><div class="dots link" data-a="open" data-id="${h.id}">${dots(h,d)}<small>${st} day streak</small></div></div>`;
+    html+=`<div class="card"><div class="h"><div class="link" data-a="open" data-id="${h.id}"><b>${esc(h.name)} ›</b>${note?`<small>${note}</small>`:''}</div>${ctl}</div>${h.type==='count'?`<div class="link" data-a="open" data-id="${h.id}">${bars(Array.from({length:14},(_,i)=>val(h,addDays(d,i-13))??0),null,{mini:1,bad:x=>h.dir==='min'?x<h.target:x>h.target})}</div>`:''}<div class="dots link" data-a="open" data-id="${h.id}">${dots(h,d)}<small>${st} day streak</small></div></div>`;
   }
   return html;
 }
 
-const sumM=m=>S.expenses.filter(e=>e.date.startsWith(m)).reduce((s,e)=>s+e.amount,0);
+const sumM=m=>S.expenses.filter(e=>e.date.startsWith(m)&&e.kind!=='in').reduce((s,e)=>s+e.amount,0);
 function vSpend(){
-  const m=UI.month,list=S.expenses.filter(e=>e.date.startsWith(m)).sort((a,b)=>b.date.localeCompare(a.date)||0);
+  const m=UI.month,all=S.expenses.filter(e=>e.date.startsWith(m)),outs=all.filter(e=>e.kind!=='in'),inc=all.filter(e=>e.kind==='in').reduce((a,e)=>a+e.amount,0),list=all.filter(e=>!UI.fcat||e.cat===UI.fcat).sort((a,b)=>b.date.localeCompare(a.date));
   const tot=sumM(m),prev=sumM(shiftMonth(m,-1)),ed=S.expenses.find(e=>e.id===UI.edit)||null;
-  const by={};list.forEach(e=>by[e.cat]=(by[e.cat]||0)+e.amount);
+  const by={};outs.forEach(e=>by[e.cat]=(by[e.cat]||0)+e.amount);
   const rows=Object.entries(by).sort((a,b)=>b[1]-a[1]),mx=Math.max(1,...rows.map(r=>r[1]));
   const bud=Object.values(S.budgets).reduce((s,x)=>s+(+x||0),0);
   let cmp='';if(prev>0){const p=Math.round((tot-prev)/prev*100);cmp=`${p>=0?'+':''}${p}% vs ${mLabel(shiftMonth(m,-1)).split(' ')[0]}`}
   let html=`<div class="top"><div><h1>${mLabel(m)}</h1></div><div class="nav"><button data-a="mon" data-n="-1" aria-label="Previous month">‹</button><button data-a="mon" data-n="1" aria-label="Next month">›</button></div></div>`;
-  html+=`<div class="card"><div class="big">${inr(tot)}</div><small>${list.length} expense${list.length===1?'':'s'}${cmp?' · '+cmp:''}${bud?` · budget ${inr(bud)}, ${tot>bud?inr(tot-bud)+' over':inr(bud-tot)+' left'}`:''}</small></div>`;
+  html+=`<div class="card"><div class="big">${inr(tot)}</div><small>${outs.length} expense${outs.length===1?'':'s'}${cmp?' · '+cmp:''}${inc?` · income ${inr(inc)} · net ${inr(inc-tot)}`:''}${bud?` · budget ${inr(bud)}, ${tot>bud?inr(tot-bud)+' over':inr(bud-tot)+' left'}`:''}</small></div>`;
   const opt=(arr,sel)=>arr.map(c=>`<option ${c===sel?'selected':''}>${esc(c)}</option>`).join('');
   html+=`<div class="card"><h2>${ed?'Edit expense':'Add expense'}</h2>
+  <select id="x-kind" aria-label="Type"><option value="out">Expense</option><option value="in" ${ed&&ed.kind==='in'?'selected':''}>Income</option></select>
   <input id="x-amt" inputmode="decimal" placeholder="Amount in ₹" value="${ed?ed.amount:''}">
   <div class="row"><select id="x-cat" aria-label="Category">${opt(S.cats,ed?ed.cat:'')}</select><select id="x-pay" aria-label="Paid with">${opt(PAY,ed?ed.pay:'')}</select></div>
   <input id="x-note" placeholder="What was it for?" value="${ed?esc(ed.note):''}">
@@ -172,12 +179,13 @@ function vSpend(){
   const ms=[];for(let i=5;i>=0;i--)ms.push(shiftMonth(m,-i));
   const vals=ms.map(sumM),vm=Math.max(1,...vals);
   html+=`<div class="card"><h2>Last 6 months</h2><div class="six">${ms.map((x,i)=>`<div class="${x===m?'cur':''}" title="${inr(vals[i])}"><i style="height:${vals[i]/vm*100}%"></i><small>${mLabel(x).slice(0,3)}</small></div>`).join('')}</div></div>`;
+  html+=`<select id="f-cat" aria-label="Filter by category"><option value="">All categories</option>${S.cats.concat('Income').map(c=>`<option ${c===UI.fcat?'selected':''}>${esc(c)}</option>`).join('')}</select>`;
   if(!list.length)html+=`<div class="card empty">Nothing logged in ${mLabel(m)}.</div>`;
   else{
     let last='';html+=`<div class="card">`;
     for(const e of list){
       if(e.date!==last){last=e.date;html+=`<div class="day"><small>${parse(e.date).toLocaleDateString('en-IN',{weekday:'short',day:'numeric',month:'short'})}</small></div>`}
-      html+=`<div class="ent" data-a="editExp" data-id="${e.id}"><div><b>${esc(e.note||e.cat)}</b><small>${esc(e.cat)} · ${esc(e.pay)}</small></div><span>${inr(e.amount)}</span><button class="x" data-a="delExp" data-id="${e.id}" aria-label="Delete">×</button></div>`;
+      html+=`<div class="ent" data-a="editExp" data-id="${e.id}"><div><b>${esc(e.note||e.cat)}</b><small>${esc(e.cat)} · ${esc(e.pay)}${e.recId?' · recurring':''}</small></div><span style="${e.kind==='in'?'color:var(--acc)':''}">${e.kind==='in'?'+':''}${inr(e.amount)}</span><button class="x" data-a="delExp" data-id="${e.id}" aria-label="Delete">×</button></div>`;
     }
     html+=`</div>`;
   }
@@ -192,16 +200,26 @@ function vMore(){
   <select id="n-type"><option value="check">Did it or not (gym, reading)</option><option value="quit">Stay away from it (alcohol)</option><option value="count">Count it (cigarettes, glasses of water)</option></select>
   <div class="fine">For counts only:</div>
   <div class="row"><select id="n-dir"><option value="max">At most</option><option value="min">At least</option></select><input id="n-target" type="number" min="0" placeholder="Target" value="0"></div>
-  <input id="n-unit" placeholder="Unit, e.g. cigarettes">
+  <input id="n-unit" placeholder="Unit, e.g. cigarettes"><input id="n-cost" inputmode="decimal" placeholder="Cost per unit in ₹ (optional)">
   <button class="btn" data-a="addHabit">Add habit</button></div>`;
   html+=`<div class="card"><h2>Monthly budgets</h2><div class="fine">Leave blank for no budget.</div>`+S.cats.map(c=>`<div class="row" style="align-items:center"><span style="flex:1.2">${esc(c)}</span><input data-b="${esc(c)}" inputmode="numeric" placeholder="₹" value="${S.budgets[c]||''}"></div>`).join('')+`<div class="row"><input id="n-cat" placeholder="New category"><button data-a="addCat" style="flex:0 0 auto;margin-bottom:8px">Add</button></div></div>`;
+  const sel=(id,arr)=>`<select id="${id}">${arr.map(c=>`<option>${esc(c)}</option>`).join('')}</select>`;
+  html+=`<div class="card"><h2>Recurring</h2><div class="fine">Rent, subscriptions, salary. Added automatically on the chosen day each month.</div>`+S.rec.map(r=>`<div class="ent" style="cursor:default"><div><b>${esc(r.name)}</b><small>${r.kind==='in'?'Income':esc(r.cat)} · day ${r.day} of each month</small></div><span>${inr(r.amount)}</span><button class="x" data-a="delRec" data-id="${r.id}" aria-label="Remove">×</button></div>`).join('')+`<input id="r-name" placeholder="Name, e.g. Rent"><div class="row"><input id="r-amt" inputmode="decimal" placeholder="Amount in ₹"><input id="r-day" type="number" min="1" max="28" placeholder="Day (1-28)"></div><div class="row"><select id="r-kind"><option value="out">Expense</option><option value="in">Income</option></select>${sel('r-cat',S.cats)}</div>${sel('r-pay',PAY)}<button class="btn" data-a="addRec" style="margin-top:8px">Add recurring</button></div>`;
   html+=`<div class="card"><h2>Backup and moving devices</h2><div class="fine">Everything is stored only in this browser. Export a backup to keep it safe or to move it to another device.</div><div class="b2"><button class="btn" data-a="export">Export backup</button><button data-a="csv">Expenses as CSV</button><button data-a="import">Import backup</button></div><input id="imp" type="file" accept=".json,application/json" hidden></div>`;
   return html;
 }
 
 function bars(vals,lab,o={}){
-  const mx=o.max||Math.max(1,...vals);
-  return `<div class="six ${vals.length>12?'thin':''}">`+vals.map((v,i)=>`<div class="${i===vals.length-1?'cur':''}" title="${lab?lab[i]+': ':''}${v}"><i style="height:${v/mx*100}%"></i>${vals.length<=12&&lab?`<small>${lab[i]}</small>`:''}</div>`).join('')+`</div>`;
+  const mx=o.max||Math.max(1,...vals),n=vals.length;
+  return `<div class="six ${n>12?'thin':''} ${o.mini?'mini':''}">`+vals.map((v,i)=>`<div class="${i===n-1&&!o.nocur?'cur':''} ${o.bad&&o.bad(v)?'over':''}" title="${lab?lab[i]+': ':''}${v}">${o.show&&v?`<small>${v}</small>`:''}<i style="height:${v/mx*100}%"></i>${n<=12&&lab?`<small>${lab[i]}</small>`:''}</div>`).join('')+`</div>`;
+}
+function applyRec(){
+  let ch=0;const cm=today().slice(0,7);
+  S.rec.forEach(r=>{r.done=r.done||[];let m=r.from;
+    while(m<=cm){const dim=new Date(+m.slice(0,4),+m.slice(5),0).getDate(),d=m+'-'+String(Math.min(r.day,dim)).padStart(2,'0');
+      if(d<=today()&&!r.done.includes(m)){S.expenses.push({id:uid(),amount:r.amount,cat:r.cat,pay:r.pay,note:r.name,date:d,kind:r.kind,recId:r.id});r.done.push(m);ch=1}
+      m=shiftMonth(m,1)}});
+  if(ch)save();
 }
 const firstDay=()=>Object.keys(S.logs).sort()[0]||today();
 function allDays(h){const out=[];let d=firstDay();const t=today();while(d<=t){out.push([d,status(h,val(h,d))]);d=addDays(d,1)}return out}
@@ -216,16 +234,20 @@ function vHabit(){
   html+=`<div class="grid2" style="margin:12px 0"><div class="card"><small>Current streak</small><div class="big">${st.cur}</div></div><div class="card"><small>Best streak</small><div class="big">${st.best}</div></div><div class="card"><small>${lbl}</small><div class="big">${st.ok}</div></div><div class="card"><small>Success rate</small><div class="big">${pct}%</div></div></div>`;
   if(isC){
     const vals=allDays(h).map(([d])=>val(h,d)).filter(v=>v!==undefined),tot=vals.reduce((a,b)=>a+b,0);
+    const mon=allDays(h).filter(([d])=>d.startsWith(t.slice(0,7))).reduce((a,[d])=>a+(val(h,d)??0),0);
     const wk=n=>{let x=0;for(let i=n;i<n+7;i++)x+=val(h,addDays(t,-i))??0;return x};
-    html+=`<div class="card"><h2>Totals</h2><div class="h"><span>All time</span><b>${tot} ${esc(h.unit||'')}</b></div><div class="h"><span>Average per logged day</span><b>${vals.length?(tot/vals.length).toFixed(1):0}</b></div><div class="h"><span>Last 7 days</span><b>${wk(0)} <small>(previous 7: ${wk(7)})</small></b></div></div>`;
+    html+=`<div class="card"><h2>Totals</h2><div class="h"><span>All time</span><b>${tot} ${esc(h.unit||'')}</b></div><div class="h"><span>Average per logged day</span><b>${vals.length?(tot/vals.length).toFixed(1):0}</b></div><div class="h"><span>Last 7 days</span><b>${wk(0)} <small>(previous 7: ${wk(7)})</small></b></div>${h.cost?`<div class="h"><span>Spent all time</span><b>${inr(tot*h.cost)}</b></div><div class="h"><span>Spent this month</span><b>${inr(mon*h.cost)}</b></div>`:''}</div>`;
   }
   const m=UI.cal,[y,mo]=m.split('-').map(Number),n=new Date(y,mo,0).getDate(),off=(new Date(y,mo-1,1).getDay()+6)%7;
   let cells='MTWTFSS'.split('').map(c=>`<small>${c}</small>`).join('')+'<span></span>'.repeat(off);
   for(let i=1;i<=n;i++){const d=m+'-'+String(i).padStart(2,'0'),v=val(h,d);cells+=`<button class="${status(h,v)} ${d===t?'now':''}" data-a="goDay" data-d="${d}" ${d>t?'disabled':''} title="${isC&&v!==undefined?v:''}">${i}</button>`}
   html+=`<div class="card"><div class="top"><h2 style="margin:0">${mLabel(m)}</h2><div class="nav"><button data-a="calm" data-n="-1" aria-label="Previous month">‹</button><button data-a="calm" data-n="1" aria-label="Next month" ${m>=t.slice(0,7)?'disabled':''}>›</button></div></div><div class="cal">${cells}</div><div class="fine">Tap a day to view or change it.</div></div>`;
-  if(isC){const v=[];for(let i=29;i>=0;i--)v.push(val(h,addDays(t,-i))??0);html+=`<div class="card"><h2>Last 30 days</h2>${bars(v)}</div>`}
+  if(isC){const R=UI.rng,v=[],l=[];for(let i=R-1;i>=0;i--){const d=addDays(t,-i);v.push(val(h,d)??0);l.push(parse(d).toLocaleDateString('en-IN',{weekday:'short'}).slice(0,1))}
+    const avg=(v.reduce((a,b)=>a+b,0)/R).toFixed(1);
+    html+=`<div class="card"><div class="top"><h2 style="margin:0">${esc(h.unit||'Count')} per day</h2><div class="seg">${[7,30,90].map(n=>`<button class="${R===n?'on ok':''}" style="min-width:0;padding:6px 10px" data-a="rng" data-n="${n}">${n}d</button>`).join('')}</div></div>${bars(v,l,{show:R<=14,bad:x=>h.dir==='min'?x<h.target:x>h.target})}<div class="fine">Average ${avg} per day over ${R} days. Red bars are days off target.</div></div>`}
   else{const v=[],l=[];for(let w=7;w>=0;w--){let k=0;for(let i=0;i<7;i++)if(status(h,val(h,addDays(t,-7*w-i)))==='ok')k++;v.push(Math.round(k/7*100));l.push(w?w+'w':'now')}
     html+=`<div class="card"><h2>Weekly consistency</h2>${bars(v,l,{max:100})}<div class="fine">Percent of days ${h.type==='quit'?'clean':'done'} in each week.</div></div>`}
+  html+=`<details class="card"><summary>Edit habit</summary><div style="margin-top:10px"><input id="e-name" aria-label="Name" value="${esc(h.name)}">${isC?`<div class="row"><select id="e-dir" aria-label="Direction"><option value="max" ${h.dir!=='min'?'selected':''}>At most</option><option value="min" ${h.dir==='min'?'selected':''}>At least</option></select><input id="e-target" type="number" min="0" aria-label="Target" value="${h.target}"></div><input id="e-unit" placeholder="Unit" value="${esc(h.unit||'')}"><input id="e-cost" inputmode="decimal" placeholder="Cost per unit in ₹ (optional)" value="${h.cost||''}">`:''}<button class="btn" data-a="saveHabit" data-id="${h.id}">Save</button></div></details>`;
   return html;
 }
 
@@ -239,12 +261,14 @@ function vInsights(){
     const v=[];for(let i=29;i>=0;i--){const d=addDays(t,-i);v.push(S.habits.filter(h=>status(h,val(h,d))==='ok').length)}
     html+=`</div><div class="card"><h2>Habits on track per day</h2>${bars(v,null,{max:S.habits.length})}</div>`;
   }
-  const cur=S.expenses.filter(e=>e.date.startsWith(m)),tot=cur.reduce((a,e)=>a+e.amount,0),dn=new Date().getDate();
-  const dv=[];for(let i=29;i>=0;i--){const d=addDays(t,-i);dv.push(S.expenses.filter(e=>e.date===d).reduce((a,e)=>a+e.amount,0))}
+  const cur=S.expenses.filter(e=>e.date.startsWith(m)&&e.kind!=='in'),tot=cur.reduce((a,e)=>a+e.amount,0),dn=new Date().getDate();
+  const dv=[];for(let i=29;i>=0;i--){const d=addDays(t,-i);dv.push(S.expenses.filter(e=>e.date===d&&e.kind!=='in').reduce((a,e)=>a+e.amount,0))}
   const big=cur.slice().sort((a,b)=>b.amount-a.amount)[0];
   html+=`<div class="grid2" style="margin:12px 0"><div class="card"><small>Spent this month</small><div class="big">${inr(tot)}</div></div><div class="card"><small>Average per day</small><div class="big">${inr(Math.round(tot/dn))}</div></div></div>`;
   html+=`<div class="card"><h2>Daily spending</h2>${bars(dv)}${big?`<div class="fine">Biggest this month: ${esc(big.note||big.cat)}, ${inr(big.amount)}</div>`:''}</div>`;
   const pp={};cur.forEach(e=>pp[e.pay]=(pp[e.pay]||0)+e.amount);
+  const wd=Array(7).fill(0);cur.forEach(e=>wd[(parse(e.date).getDay()+6)%7]+=e.amount);
+  if(tot)html+=`<div class="card"><h2>Spending by weekday</h2>${bars(wd,['M','T','W','T','F','S','S'],{max:Math.max(1,...wd),nocur:1})}</div>`;
   if(tot)html+=`<div class="card"><h2>Paid with</h2>`+Object.entries(pp).sort((a,b)=>b[1]-a[1]).map(([k,v])=>`<div class="cat"><div class="h"><span>${esc(k)}</span><span>${inr(v)}</span></div><div class="bar"><i style="width:${v/tot*100}%"></i></div></div>`).join('')+`</div>`;
   return html;
 }
@@ -259,6 +283,10 @@ const A={
   tab:d=>{UI.tab=d.t;UI.habit=null},
   open:d=>{UI.habit=d.id;UI.tab='today';UI.cal=today().slice(0,7);scrollTo(0,0)},
   back:()=>{UI.habit=null},
+  rng:d=>{UI.rng=+d.n},
+  saveHabit:d=>{const h=S.habits.find(x=>x.id===d.id),nm=$('#e-name').value.trim();if(!nm){toast('Name cannot be empty');return false}h.name=nm;if(h.type==='count'){h.dir=$('#e-dir').value;h.target=Math.max(0,parseInt($('#e-target').value)||0);h.unit=$('#e-unit').value.trim();h.cost=parseFloat($('#e-cost').value)||0}save();toast('Saved')},
+  addRec:()=>{const n=$('#r-name').value.trim(),a=parseFloat($('#r-amt').value);if(!n||!(a>0)){toast('Add a name and an amount');return false}S.rec.push({id:uid(),name:n,amount:a,cat:$('#r-cat').value,pay:$('#r-pay').value,day:Math.min(28,Math.max(1,parseInt($('#r-day').value)||1)),kind:$('#r-kind').value,from:today().slice(0,7),done:[]});applyRec();save();toast('Recurring item added')},
+  delRec:d=>{if(!confirm('Stop this recurring item? Past entries stay.'))return false;S.rec=S.rec.filter(r=>r.id!==d.id);save()},
   calm:d=>{UI.cal=shiftMonth(UI.cal,+d.n)},
   goDay:d=>{UI.day=d.d;UI.habit=null},
   day:d=>{const n=addDays(UI.day,+d.n);if(n<=today())UI.day=n},
@@ -269,7 +297,7 @@ const A={
     const amt=parseFloat($('#x-amt').value),date=$('#x-date').value;
     if(!(amt>0)){toast('Enter an amount above 0');return false}
     if(!date){toast('Pick a date');return false}
-    const e={id:UI.edit||uid(),amount:amt,cat:$('#x-cat').value,pay:$('#x-pay').value,note:$('#x-note').value.trim(),date};
+    const kind=$('#x-kind').value,e={id:UI.edit||uid(),amount:amt,cat:kind==='in'?'Income':$('#x-cat').value,pay:$('#x-pay').value,note:$('#x-note').value.trim(),date,kind};
     const i=S.expenses.findIndex(x=>x.id===e.id);if(i>=0)S.expenses[i]=e;else S.expenses.push(e);
     UI.edit=null;UI.month=date.slice(0,7);save();toast('Saved');
   },
@@ -279,7 +307,7 @@ const A={
   addHabit:()=>{
     const name=$('#n-name').value.trim();if(!name){toast('Give the habit a name');return false}
     const type=$('#n-type').value,h={id:uid(),name,type};
-    if(type==='count'){h.dir=$('#n-dir').value;h.target=Math.max(0,parseInt($('#n-target').value)||0);h.unit=$('#n-unit').value.trim()}
+    if(type==='count'){h.dir=$('#n-dir').value;h.target=Math.max(0,parseInt($('#n-target').value)||0);h.unit=$('#n-unit').value.trim();h.cost=parseFloat($('#n-cost').value)||0}
     S.habits.push(h);save();toast('Habit added');
   },
   delHabit:d=>{if(!confirm('Delete this habit and its history?'))return false;S.habits=S.habits.filter(h=>h.id!==d.id);for(const k in S.logs)delete S.logs[k][d.id];save()},
@@ -287,7 +315,7 @@ const A={
   export:()=>{download('daily-log-backup-'+today()+'.json',JSON.stringify(S,null,1),'application/json');return false},
   csv:()=>{
     const q=v=>'"'+String(v).replace(/"/g,'""')+'"';
-    const rows=[['Date','Amount','Category','Paid with','Note'],...S.expenses.slice().sort((a,b)=>a.date.localeCompare(b.date)).map(e=>[e.date,e.amount,e.cat,e.pay,e.note])];
+    const rows=[['Date','Type','Amount','Category','Paid with','Note'],...S.expenses.slice().sort((a,b)=>a.date.localeCompare(b.date)).map(e=>[e.date,e.kind==='in'?'Income':'Expense',e.amount,e.cat,e.pay,e.note])];
     download('expenses-'+today()+'.csv',rows.map(r=>r.map(q).join(',')).join('\n'),'text/csv');return false;
   },
   import:()=>{$('#imp').click();return false}
@@ -297,13 +325,15 @@ document.addEventListener('click',e=>{
   if(A[t.dataset.a](t.dataset)!==false)render();
 });
 document.addEventListener('change',e=>{
+  if(e.target.id==='f-cat'){UI.fcat=e.target.value;render();return}
   if(e.target.dataset.b!==undefined){const v=parseFloat(e.target.value);if(v>0)S.budgets[e.target.dataset.b]=v;else delete S.budgets[e.target.dataset.b];save();toast('Budget saved')}
   if(e.target.id==='imp'&&e.target.files[0]){
-    const r=new FileReader();r.onload=()=>{try{const d=JSON.parse(r.result);if(!Array.isArray(d.habits)||!Array.isArray(d.expenses))throw 0;if(!confirm('Replace everything in this browser with the backup?'))return;S=d;save();render();toast('Backup imported')}catch(x){toast('That file is not a valid backup')}};
+    const r=new FileReader();r.onload=()=>{try{const d=JSON.parse(r.result);if(!Array.isArray(d.habits)||!Array.isArray(d.expenses))throw 0;if(!confirm('Replace everything in this browser with the backup?'))return;S=d;S.rec=S.rec||[];applyRec();save();render();toast('Backup imported')}catch(x){toast('That file is not a valid backup')}};
     r.readAsText(e.target.files[0]);
   }
 });
-render();
+document.addEventListener('dblclick',e=>e.preventDefault());
+applyRec();render();
 </script>
 </body>
 </html>

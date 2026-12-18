@@ -66,6 +66,24 @@ input,select{width:100%;background:var(--bg);border:1px solid var(--line);border
 .grid2 .card{margin:0}
 .grid2 .big{font-size:28px}
 .link{cursor:pointer}
+.dot.mid{background:#e0a03a}
+.cal button.mid{background:#e0a03a;color:#2a1a00;border-color:#e0a03a}
+.cal button.rest{background:transparent;border-style:dashed;color:var(--mut)}
+.wk{display:flex;gap:6px;margin-top:12px}
+.wd{flex:1;text-align:center;border:1px solid var(--line);border-radius:10px;padding:5px 0;line-height:1.1}
+.wd small{display:block;font-size:11px}
+.wd i{font-style:normal;font-size:14px;display:block;height:18px}
+.wd.ok{background:var(--acc);border-color:var(--acc);color:#fff}
+.wd.bad{background:var(--bad);border-color:var(--bad);color:#fff}
+.wd.rest{border-style:dashed;color:var(--mut)}
+.wd.sel{outline:2px solid var(--ink);outline-offset:1px}
+.days{display:flex;gap:6px;margin-bottom:8px}
+.days label{flex:1;text-align:center;border:1px solid var(--line);border-radius:10px;padding:9px 0;cursor:pointer;background:var(--bg)}
+.days input{display:none}
+.days label:has(input:checked){background:var(--accsoft);color:var(--acc);border-color:var(--acc);font-weight:600}
+.trend{display:block;width:100%;height:auto}
+.c-ok{color:var(--acc)}.c-mid{color:#c98a14}.c-bad{color:var(--bad)}
+@media(prefers-color-scheme:dark){.wd.ok{color:#06201a}.wd.bad{color:#2a0b0b}.cal button.mid{color:#2a1a00}}
 html{touch-action:manipulation;-webkit-text-size-adjust:100%}
 button,input,select,summary{touch-action:manipulation}
 summary{cursor:pointer;font-weight:600}
@@ -113,7 +131,7 @@ const shiftMonth=(m,n)=>{const[y,mo]=m.split('-').map(Number);return ymd(new Dat
 const mLabel=m=>parse(m+'-01').toLocaleDateString('en-IN',{month:'long',year:'numeric'});
 const PAY=['UPI','Card','Cash','Bank transfer'];
 const KEY='daily-log-v1';
-const def=()=>({habits:[{id:'h1',name:'No alcohol',type:'quit'},{id:'h2',name:'Cigarettes',type:'count',dir:'max',target:0,unit:'cigarettes'},{id:'h3',name:'Gym',type:'check'}],logs:{},expenses:[],budgets:{},cats:['Food','Groceries','Transport','Rent','Bills','Shopping','Health','Entertainment','Travel','Other']});
+const def=()=>({habits:[{id:'h1',name:'No alcohol',type:'quit'},{id:'h2',name:'Cigarettes',type:'count',dir:'max',target:0,unit:'cigarettes'},{id:'h3',name:'Gym',type:'check',wk:5,rest:[0]}],logs:{},expenses:[],budgets:{},cats:['Food','Groceries','Transport','Rent','Bills','Shopping','Health','Entertainment','Travel','Other']});
 let S;try{S=JSON.parse(localStorage.getItem(KEY))||def()}catch(e){S=def()}
 S.rec=S.rec||[];
 const save=()=>{S._ts=Date.now();try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){toast('Could not save in this browser')}queuePush()};
@@ -127,27 +145,79 @@ function status(h,v){
 }
 const val=(h,d)=>(S.logs[d]||{})[h.id];
 function streak(h){let d=today(),n=0;if(status(h,val(h,d))==='none')d=addDays(d,-1);while(status(h,val(h,d))==='ok'){n++;d=addDays(d,-1)}return n}
-function dots(h,d){let s='';for(let i=6;i>=0;i--)s+=`<i class="dot ${status(h,val(h,addDays(d,-i)))}"></i>`;return s}
+function dots(h,d){let s='';for(let i=6;i>=0;i--)s+=`<i class="dot ${dstat(h,addDays(d,-i))}"></i>`;return s}
+
+const DAYN=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
+const chips=(sel=[])=>[[1,'M'],[2,'T'],[3,'W'],[4,'T'],[5,'F'],[6,'S'],[0,'S']].map(([n,l])=>`<label><input type="checkbox" value="${n}" ${sel.includes(n)?'checked':''}>${l}</label>`).join('');
+const wkStart=d=>addDays(d,-((parse(d).getDay()+6)%7));
+const isRest=(h,d)=>(h.rest||[]).includes(parse(d).getDay());
+function weekDone(h,d){const s=wkStart(d);let k=0;for(let i=0;i<7;i++)if(val(h,addDays(s,i))===1)k++;return k}
+function wInfo(h,d){const s=wkStart(d),t=today(),done=weekDone(h,d);let left=0;for(let i=0;i<7;i++){const x=addDays(s,i);if(x>=t&&!isRest(h,x)&&val(h,x)===undefined)left++}const need=Math.max(0,h.wk-done);return{done,need,left,state:need===0?'met':need<=left?'on':'miss'}}
+function wkStreak(h){let s=wkStart(today()),n=0;if(weekDone(h,s)<h.wk)s=addDays(s,-7);while(weekDone(h,s)>=h.wk){n++;s=addDays(s,-7)}return n}
+function avgWin(h,off,n,t=today()){let a=0,c=0;for(let i=off;i<off+n;i++){const v=val(h,addDays(t,-i));if(v!==undefined){a+=v;c++}}return c?a/c:null}
+function dBadge(h,n){const a=avgWin(h,0,n),b=avgWin(h,n,n);if(a==null||!b)return'';const p=Math.round((a-b)/b*100),good=h.dir==='min'?p>=0:p<=0;return `<span class="${p===0?'':good?'c-ok':'c-bad'}">${p<0?'▼':p>0?'▲':'■'} ${Math.abs(p)}%</span>`}
+function dTxt(h,n){const a=avgWin(h,0,n);if(a==null)return'';const b=dBadge(h,n);return `Avg ${a.toFixed(1)}/day`+(b?` · ${b} vs previous ${n} days`:'')}
+function cstat(h,x){const s=status(h,val(h,x));if(s!=='bad'||h.dir==='min')return s;const b=avgWin(h,1,7,x);return b!=null&&val(h,x)<b?'mid':'bad'}
+const dstat=(h,x)=>h.type==='count'?cstat(h,x):status(h,val(h,x));
+function trend(vals,o={}){
+  const mini=o.mini,W=320,H=mini?64:160,L=mini?6:30,R=8,T=10,B=mini?8:24,n=vals.length;
+  const nums=vals.filter(v=>v!=null),mx=Math.max(1,o.target||0,...nums);
+  const X=i=>L+(n<2?0:i*(W-L-R)/(n-1)),Y=v=>T+(H-T-B)*(1-v/mx);
+  const ma=vals.map((_,i)=>{const w=vals.slice(Math.max(0,i-6),i+1).filter(v=>v!=null);return w.length?w.reduce((a,b)=>a+b,0)/w.length:null});
+  const path=a=>{let d='',pen=0;a.forEach((v,i)=>{if(v==null){pen=0;return}d+=(pen?'L':'M')+X(i).toFixed(1)+' '+Y(v).toFixed(1)+' ';pen=1});return d};
+  let g='';
+  if(!mini)[0,.5,1].forEach(f=>{const y=Y(mx*f).toFixed(1);g+=`<line x1="${L}" x2="${W-R}" y1="${y}" y2="${y}" stroke="var(--line)"/><text x="${L-5}" y="${+y+4}" text-anchor="end" font-size="10" fill="var(--mut)">${+(mx*f).toFixed(1)}</text>`});
+  if(o.target>0){const y=Y(o.target).toFixed(1);g+=`<line x1="${L}" x2="${W-R}" y1="${y}" y2="${y}" stroke="var(--bad)" stroke-dasharray="4 3" opacity=".7"/>`}
+  (o.labels||[]).forEach(l=>{g+=`<text x="${X(l.i).toFixed(1)}" y="${H-6}" text-anchor="${l.i===0?'start':l.i===n-1?'end':'middle'}" font-size="10" fill="var(--mut)">${l.t}</text>`});
+  const dots=n<=31?vals.map((v,i)=>v==null?'':`<circle cx="${X(i).toFixed(1)}" cy="${Y(v).toFixed(1)}" r="${mini?2:3}" fill="var(--card)" stroke="var(--mut)" stroke-width="1.5"/>`).join(''):'';
+  return `<svg class="trend" viewBox="0 0 ${W} ${H}" role="img" aria-label="Trend chart"><g>${g}</g><path d="${path(vals)}" fill="none" stroke="var(--mut)" stroke-width="1" opacity=".5"/>${dots}<path d="${path(ma)}" fill="none" stroke="var(--acc)" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+}
+function wkStrip(h,d){
+  const s=wkStart(d),inf=wInfo(h,d),cur=s===wkStart(today());
+  let cells='';for(let i=0;i<7;i++){const x=addDays(s,i),v=val(h,x),r=isRest(h,x),c=v===1?'ok':v===0?'bad':r?'rest':'';cells+=`<div class="wd ${c} ${x===d?'sel':''}"><small>${'MTWTFSS'[i]}</small><i>${v===1?'✓':v===0?'✕':r?'–':''}</i></div>`}
+  const msg=inf.state==='met'?'Goal met':inf.state==='on'?`${inf.need} more needed, ${inf.left} day${inf.left===1?'':'s'} left`:(cur?'Goal out of reach this week':'Goal missed');
+  return `<div class="link" data-a="open" data-id="${h.id}"><div class="h" style="margin-top:12px"><b>${inf.done} of ${h.wk} ${cur?'this week':'that week'}</b><small>${msg} · ${wkStreak(h)} week streak</small></div><div class="bar"><i style="width:${Math.min(100,inf.done/h.wk*100)}%"></i></div><div class="wk">${cells}</div></div>`;
+}
+function extra(h,d,st){
+  const o=`data-a="open" data-id="${h.id}"`;
+  if(h.type==='count'){const v=[];for(let i=13;i>=0;i--)v.push(val(h,addDays(d,-i))??null);return `<div class="link" ${o}>${trend(v,{mini:1})}<div class="dots"><small style="margin-left:0">${dTxt(h,7)||'Log a few days to see your trend'}</small></div></div>`}
+  if(h.type==='check'&&h.wk>0)return wkStrip(h,d);
+  return `<div class="dots link" ${o}>${dots(h,d)}<small>${st} day streak</small></div>`;
+}
+function cGrid(h){
+  const t=today();let zero=0;for(let i=0;i<30;i++)if(val(h,addDays(t,-i))===0)zero++;
+  const c=n=>{const a=avgWin(h,0,n);return a==null?'–':a.toFixed(1)};
+  const card=(l,big,sm)=>`<div class="card"><small>${l}</small><div class="big">${big}</div><small>${sm}</small></div>`;
+  return `<div class="grid2" style="margin:12px 0">${card('Avg per day, last 7',c(7),dBadge(h,7)?dBadge(h,7)+' vs previous 7':'No earlier data yet')}${card('Avg per day, last 30',c(30),dBadge(h,30)?dBadge(h,30)+' vs previous 30':'No earlier data yet')}${card('Days at zero (last 30)',zero,'logged as 0')}${card('Current streak',streak(h),'days within your '+(h.dir==='min'?'goal':'limit'))}</div>`;
+}
+function wGrid(h){
+  const t=today(),inf=wInfo(h,t);let s=wkStart(firstDay()),end=wkStart(t),met=0,tot=0,best=0,run=0;
+  while(s<end){const k=weekDone(h,s);tot++;if(k>=h.wk){met++;run++;best=Math.max(best,run)}else run=0;s=addDays(s,7)}
+  if(inf.done>=h.wk){met++;tot++;run++;best=Math.max(best,run)}
+  const card=(l,big,sm)=>`<div class="card"><small>${l}</small><div class="big">${big}</div><small>${sm}</small></div>`;
+  return `<div class="grid2" style="margin:12px 0">${card('This week',inf.done+' / '+h.wk,inf.state==='met'?'Goal met':inf.state==='on'?inf.need+' more, '+inf.left+' days left':'Out of reach')}${card('Week streak',wkStreak(h),'best '+Math.max(best,wkStreak(h)))}${card('Weeks goal met',tot?met+' / '+tot:'–',tot?Math.round(met/tot*100)+'% of weeks':'No full weeks yet')}${card('Total sessions',stats(h).ok,'all time')}</div>`;
+}
 
 function vToday(){
   const d=UI.day,isT=d===today();
   const label=isT?'Today':parse(d).toLocaleDateString('en-IN',{weekday:'long'});
   const sub=parse(d).toLocaleDateString('en-IN',{day:'numeric',month:'long',year:'numeric'});
-  const ok=S.habits.filter(h=>status(h,val(h,d))==='ok').length;
+  const ok=S.habits.filter(h=>h.type==='check'&&h.wk>0?wInfo(h,d).state!=='miss':status(h,val(h,d))==='ok').length;
   let html=`<div class="top"><div><h1>${label}</h1><small>${sub}</small></div><div class="nav"><button data-a="day" data-n="-1" aria-label="Previous day">‹</button><button data-a="day" data-n="1" aria-label="Next day" ${isT?'disabled':''}>›</button></div></div>`;
   if(S.habits.length)html+=`<p class="fine"><span class="pill">${ok} of ${S.habits.length} on track</span></p>`;
   else html+=`<div class="card empty">No habits yet. Add one in Manage.</div>`;
   for(const h of S.habits){
     const v=val(h,d);let ctl,note='';
     if(h.type==='count'){
-      ctl=`<div class="step"><button data-a="step" data-id="${h.id}" data-n="-1" aria-label="Less">−</button><b>${v??'–'}</b><button data-a="step" data-id="${h.id}" data-n="1" aria-label="More">+</button></div>`;
+      ctl=`<div class="step"><button data-a="step" data-id="${h.id}" data-n="-1" aria-label="Less">−</button><b class="c-${cstat(h,d)}">${v??'–'}</b><button data-a="step" data-id="${h.id}" data-n="1" aria-label="More">+</button></div>`;
       note=h.dir==='min'?`Goal: at least ${h.target} ${esc(h.unit||'')}`:(h.target>0?`Limit: ${h.target} ${esc(h.unit||'')}`:`Goal: none`);
     }else{
       const[y,n]=h.type==='quit'?['Clean','Slipped']:['Done','Missed'];
       ctl=`<div class="seg"><button class="${v===1?'on ok':''}" data-a="set" data-id="${h.id}" data-v="1">${y}</button><button class="${v===0?'on bad':''}" data-a="set" data-id="${h.id}" data-v="0">${n}</button></div>`;
     }
+    if(h.type==='check'&&h.wk>0){note=`Goal ${h.wk} a week`+(h.rest&&h.rest.length?`, closed ${h.rest.map(x=>DAYN[x]).join(', ')}`:'');if(isRest(h,d)&&v===undefined)ctl='<span class="pill">Rest day</span>'}
     const st=streak(h);
-    html+=`<div class="card"><div class="h"><div class="link" data-a="open" data-id="${h.id}"><b>${esc(h.name)} ›</b>${note?`<small>${note}</small>`:''}</div>${ctl}</div>${h.type==='count'?`<div class="link" data-a="open" data-id="${h.id}">${bars(Array.from({length:14},(_,i)=>val(h,addDays(d,i-13))??0),null,{mini:1,bad:x=>h.dir==='min'?x<h.target:x>h.target})}</div>`:''}<div class="dots link" data-a="open" data-id="${h.id}">${dots(h,d)}<small>${st} day streak</small></div></div>`;
+    html+=`<div class="card"><div class="h"><div class="link" data-a="open" data-id="${h.id}"><b>${esc(h.name)} ›</b>${note?`<small>${note}</small>`:''}</div>${ctl}</div>${extra(h,d,st)}</div>`;
   }
   return html;
 }
@@ -194,10 +264,11 @@ function vSpend(){
 
 function vMore(){
   let html=`<h1>Manage</h1>`;
-  html+=`<div class="card"><h2>Your habits</h2>`+(S.habits.map(h=>`<div class="ent" style="cursor:default"><div><b>${esc(h.name)}</b><small>${{check:'Did it or not',quit:'Stay away from it',count:(h.dir==='min'?'Count, at least ':'Count, at most ')+h.target+' '+esc(h.unit||'')}[h.type]}</small></div><button class="x" data-a="delHabit" data-id="${h.id}" aria-label="Delete">×</button></div>`).join('')||'<div class="empty">No habits yet.</div>')+`</div>`;
+  html+=`<div class="card"><h2>Your habits</h2>`+(S.habits.map(h=>`<div class="ent" style="cursor:default"><div><b>${esc(h.name)}</b><small>${{check:h.wk?h.wk+' times a week':'Did it or not',quit:'Stay away from it',count:(h.dir==='min'?'Count, at least ':'Count, at most ')+h.target+' '+esc(h.unit||'')}[h.type]}</small></div><button class="x" data-a="delHabit" data-id="${h.id}" aria-label="Delete">×</button></div>`).join('')||'<div class="empty">No habits yet.</div>')+`</div>`;
   html+=`<div class="card"><h2>Add a habit</h2>
   <input id="n-name" placeholder="Name, e.g. Read 20 minutes">
   <select id="n-type"><option value="check">Did it or not (gym, reading)</option><option value="quit">Stay away from it (alcohol)</option><option value="count">Count it (cigarettes, glasses of water)</option></select>
+  <div class="fine">Weekly goal (optional, for did-it habits):</div><input id="n-wk" type="number" min="1" max="7" placeholder="Times per week, e.g. 5"><div class="fine">Closed or rest days:</div><div class="days" id="n-rest">${chips()}</div>
   <div class="fine">For counts only:</div>
   <div class="row"><select id="n-dir"><option value="max">At most</option><option value="min">At least</option></select><input id="n-target" type="number" min="0" placeholder="Target" value="0"></div>
   <input id="n-unit" placeholder="Unit, e.g. cigarettes"><input id="n-cost" inputmode="decimal" placeholder="Cost per unit in ₹ (optional)">
@@ -212,7 +283,7 @@ function vMore(){
 
 function bars(vals,lab,o={}){
   const mx=o.max||Math.max(1,...vals),n=vals.length;
-  return `<div class="six ${n>12?'thin':''} ${o.mini?'mini':''}">`+vals.map((v,i)=>`<div class="${i===n-1&&!o.nocur?'cur':''} ${o.bad&&o.bad(v)?'over':''}" title="${lab?lab[i]+': ':''}${v}">${o.show&&v?`<small>${v}</small>`:''}<i style="height:${v/mx*100}%"></i>${n<=12&&lab?`<small>${lab[i]}</small>`:''}</div>`).join('')+`</div>`;
+  return `<div class="six ${n>12?'thin':''} ${o.mini?'mini':''}">`+vals.map((v,i)=>`<div class="${(i===n-1&&!o.nocur)||(o.good&&o.good(v,i))?'cur':''} ${o.bad&&o.bad(v,i)?'over':''}" title="${lab?lab[i]+': ':''}${v}">${o.show&&v?`<small>${v}</small>`:''}<i style="height:${v/mx*100}%"></i>${n<=12&&lab?`<small>${lab[i]}</small>`:''}</div>`).join('')+`</div>`;
 }
 function applyRec(){
   let ch=0;const cm=today().slice(0,7);
@@ -227,12 +298,12 @@ function allDays(h){const out=[];let d=firstDay();const t=today();while(d<=t){ou
 function stats(h){let best=0,run=0,ok=0,bad=0;for(const[,s]of allDays(h)){if(s==='ok'){ok++;run++;best=Math.max(best,run)}else{run=0;if(s==='bad')bad++}}return{best,ok,logged:ok+bad,cur:streak(h)}}
 
 function vHabit(){
-  const h=S.habits.find(x=>x.id===UI.habit),st=stats(h),isC=h.type==='count',t=today();
+  const h=S.habits.find(x=>x.id===UI.habit),st=stats(h),isC=h.type==='count',t=today(),isW=h.type==='check'&&h.wk>0;
   const pct=st.logged?Math.round(st.ok/st.logged*100):0;
-  const kind={check:'Did it or not',quit:'Stay away from it',count:(h.dir==='min'?'At least ':'At most ')+h.target+' '+(h.unit||'')}[h.type];
+  const kind={check:isW?h.wk+' times a week':'Did it or not',quit:'Stay away from it',count:(h.dir==='min'?'At least ':'At most ')+h.target+' '+(h.unit||'')}[h.type];
   const lbl=h.type==='quit'?'Days clean':h.type==='check'?'Days done':'Days on target';
   let html=`<div class="top"><div><h1>${esc(h.name)}</h1><small>${esc(kind)}</small></div><button data-a="back">Back</button></div>`;
-  html+=`<div class="grid2" style="margin:12px 0"><div class="card"><small>Current streak</small><div class="big">${st.cur}</div></div><div class="card"><small>Best streak</small><div class="big">${st.best}</div></div><div class="card"><small>${lbl}</small><div class="big">${st.ok}</div></div><div class="card"><small>Success rate</small><div class="big">${pct}%</div></div></div>`;
+  html+=isW?wGrid(h):isC?cGrid(h):`<div class="grid2" style="margin:12px 0"><div class="card"><small>Current streak</small><div class="big">${st.cur}</div></div><div class="card"><small>Best streak</small><div class="big">${st.best}</div></div><div class="card"><small>${lbl}</small><div class="big">${st.ok}</div></div><div class="card"><small>Success rate</small><div class="big">${pct}%</div></div></div>`;
   if(isC){
     const vals=allDays(h).map(([d])=>val(h,d)).filter(v=>v!==undefined),tot=vals.reduce((a,b)=>a+b,0);
     const mon=allDays(h).filter(([d])=>d.startsWith(t.slice(0,7))).reduce((a,[d])=>a+(val(h,d)??0),0);
@@ -241,14 +312,16 @@ function vHabit(){
   }
   const m=UI.cal,[y,mo]=m.split('-').map(Number),n=new Date(y,mo,0).getDate(),off=(new Date(y,mo-1,1).getDay()+6)%7;
   let cells='MTWTFSS'.split('').map(c=>`<small>${c}</small>`).join('')+'<span></span>'.repeat(off);
-  for(let i=1;i<=n;i++){const d=m+'-'+String(i).padStart(2,'0'),v=val(h,d);cells+=`<button class="${status(h,v)} ${d===t?'now':''}" data-a="goDay" data-d="${d}" ${d>t?'disabled':''} title="${isC&&v!==undefined?v:''}">${i}</button>`}
-  html+=`<div class="card"><div class="top"><h2 style="margin:0">${mLabel(m)}</h2><div class="nav"><button data-a="calm" data-n="-1" aria-label="Previous month">‹</button><button data-a="calm" data-n="1" aria-label="Next month" ${m>=t.slice(0,7)?'disabled':''}>›</button></div></div><div class="cal">${cells}</div><div class="fine">Tap a day to view or change it.</div></div>`;
-  if(isC){const R=UI.rng,v=[],l=[];for(let i=R-1;i>=0;i--){const d=addDays(t,-i);v.push(val(h,d)??0);l.push(parse(d).toLocaleDateString('en-IN',{weekday:'short'}).slice(0,1))}
-    const avg=(v.reduce((a,b)=>a+b,0)/R).toFixed(1);
-    html+=`<div class="card"><div class="top"><h2 style="margin:0">${esc(h.unit||'Count')} per day</h2><div class="seg">${[7,30,90].map(n=>`<button class="${R===n?'on ok':''}" style="min-width:0;padding:6px 10px" data-a="rng" data-n="${n}">${n}d</button>`).join('')}</div></div>${bars(v,l,{show:R<=14,bad:x=>h.dir==='min'?x<h.target:x>h.target})}<div class="fine">Average ${avg} per day over ${R} days. Red bars are days off target.</div></div>`}
+  for(let i=1;i<=n;i++){const d=m+'-'+String(i).padStart(2,'0'),v=val(h,d);cells+=`<button class="${dstat(h,d)} ${d===t?'now':''} ${isW&&isRest(h,d)&&v===undefined?'rest':''}" data-a="goDay" data-d="${d}" ${d>t?'disabled':''} title="${isC&&v!==undefined?v:''}">${i}</button>`}
+  html+=`<div class="card"><div class="top"><h2 style="margin:0">${mLabel(m)}</h2><div class="nav"><button data-a="calm" data-n="-1" aria-label="Previous month">‹</button><button data-a="calm" data-n="1" aria-label="Next month" ${m>=t.slice(0,7)?'disabled':''}>›</button></div></div><div class="cal">${cells}</div><div class="fine">Tap a day to view or change it.${isC?' Amber means over your limit but better than your recent average.':''}${isW?' Dashed days are closed.':''}</div></div>`;
+  if(isC){const R=UI.rng,v=[];for(let i=R-1;i>=0;i--)v.push(val(h,addDays(t,-i))??null);
+    const lb=[0,Math.floor((R-1)/2),R-1].map(i=>({i,t:parse(addDays(t,-(R-1-i))).toLocaleDateString('en-IN',{day:'numeric',month:'short'})}));
+    html+=`<div class="card"><div class="top"><h2 style="margin:0">Trend</h2><div class="seg">${[7,30,90].map(n=>`<button class="${R===n?'on ok':''}" style="min-width:0;padding:6px 10px" data-a="rng" data-n="${n}">${n}d</button>`).join('')}</div></div>${trend(v,{target:h.target,labels:lb})}<div class="fine">Dots are each day, the green line is the 7-day average${h.target>0?', the dashed line is your '+(h.dir==='min'?'goal':'limit'):''}. A falling line means you are improving.</div></div>`}
+  else if(isW){const v=[],l=[];for(let w=7;w>=0;w--){v.push(weekDone(h,addDays(t,-7*w)));l.push(w?w+'w':'now')}
+    html+=`<div class="card"><h2>Sessions per week</h2>${bars(v,l,{max:7,show:1,nocur:1,good:x=>x>=h.wk,bad:(x,i)=>i<7&&x<h.wk})}<div class="fine">Goal is ${h.wk} a week. Green weeks hit it, red weeks fell short.</div></div>`}
   else{const v=[],l=[];for(let w=7;w>=0;w--){let k=0;for(let i=0;i<7;i++)if(status(h,val(h,addDays(t,-7*w-i)))==='ok')k++;v.push(Math.round(k/7*100));l.push(w?w+'w':'now')}
     html+=`<div class="card"><h2>Weekly consistency</h2>${bars(v,l,{max:100})}<div class="fine">Percent of days ${h.type==='quit'?'clean':'done'} in each week.</div></div>`}
-  html+=`<details class="card"><summary>Edit habit</summary><div style="margin-top:10px"><input id="e-name" aria-label="Name" value="${esc(h.name)}">${isC?`<div class="row"><select id="e-dir" aria-label="Direction"><option value="max" ${h.dir!=='min'?'selected':''}>At most</option><option value="min" ${h.dir==='min'?'selected':''}>At least</option></select><input id="e-target" type="number" min="0" aria-label="Target" value="${h.target}"></div><input id="e-unit" placeholder="Unit" value="${esc(h.unit||'')}"><input id="e-cost" inputmode="decimal" placeholder="Cost per unit in ₹ (optional)" value="${h.cost||''}">`:''}<button class="btn" data-a="saveHabit" data-id="${h.id}">Save</button></div></details>`;
+  html+=`<details class="card"><summary>Edit habit</summary><div style="margin-top:10px"><input id="e-name" aria-label="Name" value="${esc(h.name)}">${isC?`<div class="row"><select id="e-dir" aria-label="Direction"><option value="max" ${h.dir!=='min'?'selected':''}>At most</option><option value="min" ${h.dir==='min'?'selected':''}>At least</option></select><input id="e-target" type="number" min="0" aria-label="Target" value="${h.target}"></div><input id="e-unit" placeholder="Unit" value="${esc(h.unit||'')}"><input id="e-cost" inputmode="decimal" placeholder="Cost per unit in ₹ (optional)" value="${h.cost||''}">`:''}${h.type==='check'?`<input id="e-wk" type="number" min="0" max="7" placeholder="Times per week (blank = every day)" value="${h.wk||''}"><div class="fine">Closed or rest days:</div><div class="days" id="e-rest">${chips(h.rest||[])}</div>`:''}<button class="btn" data-a="saveHabit" data-id="${h.id}">Save</button></div></details>`;
   return html;
 }
 
@@ -258,7 +331,7 @@ function vInsights(){
   if(S.habits.length){
     html+=`<div class="card"><h2>Habit scorecard</h2>`;
     for(const h of S.habits){let k=0;for(let i=0;i<30;i++)if(status(h,val(h,addDays(t,-i)))==='ok')k++;
-      html+=`<div class="cat link" data-a="open" data-id="${h.id}"><div class="h"><span>${esc(h.name)} ›</span><span>${k}<small> of 30 days · ${streak(h)} day streak</small></span></div><div class="bar"><i style="width:${k/30*100}%"></i></div></div>`}
+      html+=`<div class="cat link" data-a="open" data-id="${h.id}"><div class="h"><span>${esc(h.name)} ›</span><span>${k}<small>${h.type==='check'&&h.wk>0?` sessions · ${wkStreak(h)} week streak`:` of 30 days · ${streak(h)} day streak`}</small></span></div><div class="bar"><i style="width:${k/(h.type==='check'&&h.wk>0?h.wk*30/7:30)*100}%"></i></div></div>`}
     const v=[];for(let i=29;i>=0;i--){const d=addDays(t,-i);v.push(S.habits.filter(h=>status(h,val(h,d))==='ok').length)}
     html+=`</div><div class="card"><h2>Habits on track per day</h2>${bars(v,null,{max:S.habits.length})}</div>`;
   }
@@ -288,7 +361,7 @@ const A={
   connect:()=>{doConnect();return false},
   syncNow:()=>{toast('Syncing…');sync();return false},
   disconnect:()=>{if(!confirm('Disconnect this device? Your data stays on this device and in the cloud.'))return false;C={url:C.url,key:C.key};persist()},
-  saveHabit:d=>{const h=S.habits.find(x=>x.id===d.id),nm=$('#e-name').value.trim();if(!nm){toast('Name cannot be empty');return false}h.name=nm;if(h.type==='count'){h.dir=$('#e-dir').value;h.target=Math.max(0,parseInt($('#e-target').value)||0);h.unit=$('#e-unit').value.trim();h.cost=parseFloat($('#e-cost').value)||0}save();toast('Saved')},
+  saveHabit:d=>{const h=S.habits.find(x=>x.id===d.id),nm=$('#e-name').value.trim();if(!nm){toast('Name cannot be empty');return false}h.name=nm;if(h.type==='count'){h.dir=$('#e-dir').value;h.target=Math.max(0,parseInt($('#e-target').value)||0);h.unit=$('#e-unit').value.trim();h.cost=parseFloat($('#e-cost').value)||0}if(h.type==='check'){const wk=Math.min(7,parseInt($('#e-wk').value)||0);h.rest=[...document.querySelectorAll('#e-rest input:checked')].map(x=>+x.value);if(wk)h.wk=wk;else{delete h.wk;delete h.rest}}save();toast('Saved')},
   addRec:()=>{const n=$('#r-name').value.trim(),a=parseFloat($('#r-amt').value);if(!n||!(a>0)){toast('Add a name and an amount');return false}S.rec.push({id:uid(),name:n,amount:a,cat:$('#r-cat').value,pay:$('#r-pay').value,day:Math.min(28,Math.max(1,parseInt($('#r-day').value)||1)),kind:$('#r-kind').value,from:today().slice(0,7),done:[]});applyRec();save();toast('Recurring item added')},
   delRec:d=>{if(!confirm('Stop this recurring item? Past entries stay.'))return false;S.rec=S.rec.filter(r=>r.id!==d.id);save()},
   calm:d=>{UI.cal=shiftMonth(UI.cal,+d.n)},
@@ -312,6 +385,7 @@ const A={
     const name=$('#n-name').value.trim();if(!name){toast('Give the habit a name');return false}
     const type=$('#n-type').value,h={id:uid(),name,type};
     if(type==='count'){h.dir=$('#n-dir').value;h.target=Math.max(0,parseInt($('#n-target').value)||0);h.unit=$('#n-unit').value.trim();h.cost=parseFloat($('#n-cost').value)||0}
+    if(type==='check'){const wk=Math.min(7,parseInt($('#n-wk').value)||0);if(wk){h.wk=wk;h.rest=[...document.querySelectorAll('#n-rest input:checked')].map(x=>+x.value)}}
     S.habits.push(h);save();toast('Habit added');
   },
   delHabit:d=>{if(!confirm('Delete this habit and its history?'))return false;S.habits=S.habits.filter(h=>h.id!==d.id);for(const k in S.logs)delete S.logs[k][d.id];save()},
